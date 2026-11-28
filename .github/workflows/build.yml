@@ -1,0 +1,79 @@
+
+name: Build Explorer APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Extract and build
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP_FILE=$(find . -maxdepth 1 -name '*.zip' -print -quit)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "找不到源码 ZIP"
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/explorer-src"
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/explorer-src"
+
+          PROJECT_DIR=$(find "$RUNNER_TEMP/explorer-src" \
+            -type f \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -print -quit | xargs -r dirname)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "找不到 Gradle 项目配置文件"
+            find "$RUNNER_TEMP/explorer-src" -maxdepth 4 -type f
+            exit 1
+          fi
+
+          cd "$PROJECT_DIR"
+
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
+
+          APK=$(find . -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)
+
+          if [ -z "$APK" ]; then
+            echo "没有找到生成的 APK"
+            exit 1
+          fi
+
+          cp "$APK" "$GITHUB_WORKSPACE/ExplorerApp-debug.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExplorerApp-APK
+          path: ExplorerApp-debug.apk
+          if-no-files-found: error
