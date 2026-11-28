@@ -20,9 +20,11 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android SDK 35
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -34,24 +36,33 @@ jobs:
         run: |
           set -euo pipefail
 
-          ZIP_FILE=$(find . -maxdepth 1 -name '*.zip' -print -quit)
+          echo "Searching for source ZIP..."
+
+          ZIP_FILE=$(find "$GITHUB_WORKSPACE" -maxdepth 2 -type f -name '*.zip' -print -quit)
+
           if [ -z "$ZIP_FILE" ]; then
-            echo "找不到源码 ZIP"
+            echo "ERROR: Source ZIP not found"
             exit 1
           fi
+
+          echo "Found ZIP: $ZIP_FILE"
 
           mkdir -p "$RUNNER_TEMP/explorer-src"
+
           unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/explorer-src"
 
-          PROJECT_DIR=$(find "$RUNNER_TEMP/explorer-src" \
-            -type f \( -name settings.gradle -o -name settings.gradle.kts \) \
-            -print -quit | xargs -r dirname)
+          echo "Searching for Gradle project..."
 
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "找不到 Gradle 项目配置文件"
-            find "$RUNNER_TEMP/explorer-src" -maxdepth 4 -type f
+          SETTINGS_FILE=$(find "$RUNNER_TEMP/explorer-src" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: Gradle settings file not found"
             exit 1
           fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+
+          echo "Project directory: $PROJECT_DIR"
 
           cd "$PROJECT_DIR"
 
@@ -62,14 +73,18 @@ jobs:
             gradle assembleDebug
           fi
 
+          echo "Searching for APK..."
+
           APK=$(find . -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)
 
           if [ -z "$APK" ]; then
-            echo "没有找到生成的 APK"
+            echo "ERROR: APK not found"
             exit 1
           fi
 
           cp "$APK" "$GITHUB_WORKSPACE/ExplorerApp-debug.apk"
+
+          echo "APK BUILD SUCCESSFUL!"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
